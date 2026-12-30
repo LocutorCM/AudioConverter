@@ -2,24 +2,16 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const ffmpeg = require('ffmpeg-static');
+const bundledFfmpeg = process.env.AUDIOCONVERTER_FFMPEG;
+const ffmpeg = bundledFfmpeg || require('ffmpeg-static');
 
 if (!ffmpeg || !fs.existsSync(ffmpeg)) throw new Error('FFmpeg binary missing');
 
-function atempo(value) {
-  const out = [];
-  let n = value;
-  while (n > 2) { out.push('atempo=2'); n /= 2; }
-  while (n < 0.5) { out.push('atempo=0.5'); n /= 0.5; }
-  out.push('atempo=' + n.toFixed(8));
-  return out;
-}
-function filters(rate, tempo, semi) {
-  const f = [];
+function filters(_rate, tempo, semi) {
+  if (Math.abs(tempo - 1) < 0.0001 && !semi) return '';
   const pitch = Math.pow(2, semi / 12);
-  if (semi) f.push('asetrate=' + Math.round(rate * pitch), 'aresample=' + rate, ...atempo(1 / pitch));
-  if (Math.abs(tempo - 1) > 0.0001) f.push(...atempo(tempo));
-  return f.join(',');
+  return 'rubberband=tempo=' + tempo.toFixed(8) + ':pitch=' + pitch.toFixed(10) +
+    ':transients=mixed:detector=compound:phase=laminar:window=long:smoothing=on:formant=preserved:pitchq=quality:channels=together';
 }
 function run(args) {
   const result = spawnSync(ffmpeg, args, { encoding: 'utf8' });
@@ -29,6 +21,10 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'audioconverter-test-'));
 try {
   const input = path.join(dir, 'source.wav');
   run(['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=3:sample_rate=44100', '-c:a', 'pcm_s24le', input]);
+  const filterList = spawnSync(ffmpeg, ['-hide_banner', '-filters'], { encoding: 'utf8' });
+  if (filterList.status !== 0 || !/rubberband/.test(filterList.stdout + filterList.stderr)) {
+    throw new Error('The packaged FFmpeg must include the Rubber Band filter for high-quality pitch shifting.');
+  }
   const af = filters(44100, 1.25, 3);
   const formats = [
     ['wav24', 'wav', 'pcm_s24le', []],
@@ -48,7 +44,7 @@ try {
     run(['-hide_banner', '-loglevel', 'error', '-i', output, '-f', 'null', '-']);
     process.stdout.write('PASS ' + name + '\n');
   }
-  process.stdout.write('PASS preview filters (tempo 1.25x + pitch +3 semitones)\n');
+  process.stdout.write('PASS Rubber Band high-quality pitch + time-stretch (tempo 1.25x + pitch +3 semitones)\n');
 } finally {
   fs.rmSync(dir, { recursive: true, force: true });
 }
