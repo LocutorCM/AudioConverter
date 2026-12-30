@@ -15,9 +15,26 @@ jobs:
           node-version: 20
       - name: Create macOS app icon from supplied logo
         run: |
-          brew install librsvg
           mkdir -p build/AudioConverter.iconset
-          rsvg-convert -w 1024 -h 1024 build/icon.svg -o build/icon-1024.png
+          cat > /tmp/render-icon.swift <<'SWIFT'
+          import AppKit
+          import Foundation
+          let input = URL(fileURLWithPath: "build/icon.svg")
+          let output = URL(fileURLWithPath: "build/icon-1024.png")
+          guard let image = NSImage(contentsOf: input), image.size.width > 0 else {
+            fatalError("Could not load AudioConverter SVG logo")
+          }
+          var rect = CGRect(origin: .zero, size: NSSize(width: 1024, height: 1024))
+          guard let cgImage = image.cgImage(forProposedRect: &rect, context: nil, hints: nil) else {
+            fatalError("Could not render AudioConverter SVG logo")
+          }
+          let bitmap = NSBitmapImageRep(cgImage: cgImage)
+          guard let png = bitmap.representation(using: .png, properties: [:]) else {
+            fatalError("Could not encode PNG icon")
+          }
+          try png.write(to: output)
+          SWIFT
+          swift /tmp/render-icon.swift
           for size in 16 32 128 256 512; do
             sips -z $size $size build/icon-1024.png --out build/AudioConverter.iconset/icon_${size}x${size}.png >/dev/null
             double=$((size * 2))
