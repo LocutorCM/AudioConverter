@@ -36,6 +36,12 @@
     },
     "asarUnpack": [
       "node_modules/ffmpeg-static/**"
+    ],
+    "extraResources": [
+      {
+        "from": "build/ffmpeg/ffmpeg",
+        "to": "ffmpeg/ffmpeg"
+      }
     ]
   },
   "dependencies": {
