@@ -1,0 +1,86 @@
+name: Build AudioConverter on Rig (Apple Silicon → Intel x64)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    name: Build Intel x64 installers on Rig macOS
+    runs-on: rig-macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Confirm runner and install Rosetta for Intel tools
+        run: |
+          echo "Runner architecture: $(uname -m)"
+          softwareupdate --install-rosetta --agree-to-license
+          arch -x86_64 /usr/bin/true
+      - name: Create macOS app icon from supplied logo
+        run: |
+          mkdir -p build/AudioConverter.iconset
+          cat > /tmp/render-icon.swift <<'SWIFT'
+          import AppKit
+          import Foundation
+          let input = URL(fileURLWithPath: "build/icon.svg")
+          let output = URL(fileURLWithPath: "build/icon-1024.png")
+          guard let image = NSImage(contentsOf: input), image.size.width > 0 else {
+            fatalError("Could not load AudioConverter SVG logo")
+          }
+          var rect = CGRect(origin: .zero, size: NSSize(width: 1024, height: 1024))
+          guard let cgImage = image.cgImage(forProposedRect: &rect, context: nil, hints: nil) else {
+            fatalError("Could not render AudioConverter SVG logo")
+          }
+          let bitmap = NSBitmapImageRep(cgImage: cgImage)
+          guard let png = bitmap.representation(using: .png, properties: [:]) else {
+            fatalError("Could not encode PNG icon")
+          }
+          try png.write(to: output)
+          SWIFT
+          swift /tmp/render-icon.swift
+          for size in 16 32 128 256 512; do
+            sips -z $size $size build/icon-1024.png --out build/AudioConverter.iconset/icon_${size}x${size}.png >/dev/null
+            double=$((size * 2))
+            sips -z $double $double build/icon-1024.png --out build/AudioConverter.iconset/icon_${size}x${size}@2x.png >/dev/null
+          done
+          iconutil -c icns build/AudioConverter.iconset -o build/icon.icns
+          test -s build/icon.icns
+      - name: Install Intel FFmpeg with Rubber Band
+        run: |
+          mkdir -p build/ffmpeg
+          curl --fail --location --retry 3 https://evermeet.cx/ffmpeg/ffmpeg-130530-g49ceb9b0252.zip -o /tmp/ffmpeg-intel.zip
+          mkdir -p /tmp/ffmpeg-intel
+          unzip -q /tmp/ffmpeg-intel.zip -d /tmp/ffmpeg-intel
+          install -m 755 /tmp/ffmpeg-intel/ffmpeg build/ffmpeg/ffmpeg
+          file build/ffmpeg/ffmpeg | tee /tmp/ffmpeg-file.txt
+          grep -q 'x86_64' /tmp/ffmpeg-file.txt
+          arch -x86_64 build/ffmpeg/ffmpeg -hide_banner -filters 2>&1 | grep -q rubberband
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Verify bundled analysis engines
+        run: |
+          test -f node_modules/essentia.js/dist/essentia-wasm.web.js
+          test -f node_modules/essentia.js/dist/essentia.js-core.js
+          test -f node_modules/lamejs/lame.min.js
+      - name: Test audio processing and export formats
+        run: AUDIOCONVERTER_FFMPEG="$PWD/build/ffmpeg/ffmpeg" npm test
+      - name: Build Intel DMG and ZIP
+        run: npm run dist:mac
+      - name: Verify Intel app and installer output
+        run: |
+          test -s dist/AudioConverter-0.1.0.dmg
+          file dist/AudioConverter-0.1.0.dmg
+          test -x dist/mac/AudioConverter.app/Contents/Resources/ffmpeg/ffmpeg
+          file dist/mac/AudioConverter.app/Contents/Resources/ffmpeg/ffmpeg | grep -q 'x86_64'
+          arch -x86_64 dist/mac/AudioConverter.app/Contents/Resources/ffmpeg/ffmpeg -hide_banner -filters 2>&1 | grep rubberband
+          echo "Intel x64 app and bundled FFmpeg verified."
+      - name: Upload Intel installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: AudioConverter-Rig-macOS-Intel-x64
+          path: |
+            dist/*.dmg
+            dist/*.zip
+          if-no-files-found: error
+          retention-days: 30
