@@ -10,7 +10,7 @@ function resolveFfmpegExecutable() {
   const candidates = [];
   if (ffmpegPath) {
     // Native binaries are unpacked outside app.asar and must be spawned from that real path.
-    candidates.push(ffmpegPath.replace(/app\\.asar([\\\\/])/, 'app.asar.unpacked$1'));
+    candidates.push(ffmpegPath.split(path.sep + 'app.asar' + path.sep).join(path.sep + 'app.asar.unpacked' + path.sep));
     candidates.push(ffmpegPath);
   }
   if (app.isPackaged) {
