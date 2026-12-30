@@ -1,4 +1,4 @@
-name: Build macOS Intel
+name: Build macOS Intel - runner comparison
 on:
   push:
     branches: [main]
@@ -7,12 +7,30 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: macos-26-intel
+    name: Build on ${{ matrix.label }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-26-intel
+            label: macOS 26 Intel
+            artifact: AudioConverter-macOS-26-Intel
+          - runner: macos-26
+            label: macOS 26 Apple Silicon
+            artifact: AudioConverter-macOS-26-Apple-Silicon-Intel-App
+          - runner: macos-15-intel
+            label: macOS 15 Intel
+            artifact: AudioConverter-macOS-15-Intel
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+      - name: Enable Rosetta for Intel tools on Apple Silicon
+        if: matrix.runner == 'macos-26'
+        run: |
+          softwareupdate --install-rosetta --agree-to-license
       - name: Create macOS app icon from supplied logo
         run: |
           mkdir -p build/AudioConverter.iconset
@@ -46,6 +64,7 @@ jobs:
         run: |
           mkdir -p build/ffmpeg
           curl --fail --location --retry 3 https://evermeet.cx/ffmpeg/ffmpeg-130530-g49ceb9b0252.zip -o /tmp/ffmpeg-intel.zip
+          mkdir -p /tmp/ffmpeg-intel
           unzip -q /tmp/ffmpeg-intel.zip -d /tmp/ffmpeg-intel
           install -m 755 /tmp/ffmpeg-intel/ffmpeg build/ffmpeg/ffmpeg
           build/ffmpeg/ffmpeg -hide_banner -filters 2>&1 | grep -q rubberband
@@ -69,11 +88,11 @@ jobs:
           file dist/AudioConverter-0.1.0.dmg
           test -x dist/mac/AudioConverter.app/Contents/Resources/ffmpeg/ffmpeg
           dist/mac/AudioConverter.app/Contents/Resources/ffmpeg/ffmpeg -hide_banner -filters 2>&1 | grep rubberband
-          echo 'Bundled Intel FFmpeg includes Rubber Band and is executable.'
+          echo "Bundled Intel FFmpeg includes Rubber Band and is executable."
       - name: Upload installers
         uses: actions/upload-artifact@v4
         with:
-          name: AudioConverter-macOS-Intel
+          name: ${{ matrix.artifact }}
           path: |
             dist/*.dmg
             dist/*.zip
