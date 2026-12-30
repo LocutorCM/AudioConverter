@@ -8,6 +8,7 @@ const ffmpegPath = require('ffmpeg-static');
 
 function resolveFfmpegExecutable() {
   const candidates = [];
+  if (app.isPackaged) candidates.push(path.join(process.resourcesPath, 'ffmpeg', 'ffmpeg'));
   if (ffmpegPath) {
     // Native binaries are unpacked outside app.asar and must be spawned from that real path.
     candidates.push(ffmpegPath.split(path.sep + 'app.asar' + path.sep).join(path.sep + 'app.asar.unpacked' + path.sep));
@@ -39,25 +40,23 @@ const FORMATS = {
   aiff: { ext: 'aiff', codec: 'pcm_s24be' }
 };
 
-function atempoChain(value) {
-  const filters = [];
-  let n = value;
-  while (n > 2.0) { filters.push('atempo=2'); n /= 2.0; }
-  while (n < 0.5) { filters.push('atempo=0.5'); n /= 0.5; }
-  filters.push('atempo=' + n.toFixed(8));
-  return filters;
-}
-
-function makeFilters(sampleRate, tempoRatio, semitones) {
-  const filters = [];
+function makeFilters(_sampleRate, tempoRatio, semitones) {
   const pitch = Math.pow(2, semitones / 12);
-  if (Math.abs(semitones) > 0.0001) {
-    filters.push('asetrate=' + Math.round(sampleRate * pitch));
-    filters.push('aresample=' + sampleRate);
-    filters.push(...atempoChain(1 / pitch));
-  }
-  if (Math.abs(tempoRatio - 1) > 0.0001) filters.push(...atempoChain(tempoRatio));
-  return filters.join(',');
+  if (Math.abs(semitones) < 0.0001 && Math.abs(tempoRatio - 1) < 0.0001) return '';
+  // Rubber Band performs pitch-shifting and time-stretching independently,
+  // preserving duration/pitch relationships without the crude asetrate trick.
+  return [
+    'rubberband=tempo=' + tempoRatio.toFixed(8),
+    'pitch=' + pitch.toFixed(10),
+    'transients=mixed',
+    'detector=compound',
+    'phase=laminar',
+    'window=long',
+    'smoothing=on',
+    'formant=preserved',
+    'pitchq=quality',
+    'channels=together'
+  ].join(':');
 }
 
 function runFfmpeg(inputPath, outputPath, opts) {
