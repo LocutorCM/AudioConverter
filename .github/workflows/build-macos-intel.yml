@@ -29,6 +29,8 @@ jobs:
         run: |
           test -s dist/AudioConverter-0.1.0.dmg
           file dist/AudioConverter-0.1.0.dmg
+          test -x dist/mac/AudioConverter.app/Contents/Resources/app.asar.unpacked/node_modules/ffmpeg-static/ffmpeg
+          echo 'FFmpeg executable is present and executable in the packaged app.'
       - name: Upload installers
         uses: actions/upload-artifact@v4
         with:
