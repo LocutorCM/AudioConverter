@@ -185,7 +185,7 @@ async function analyzePrecise(){
  $("bpmOrig").textContent=originalBPM;
  $("keyOrig").textContent=originalKey+" "+(originalScale=="major"?"Mayor":"Menor");
  $("keyConf").textContent="Confianza: "+Math.round(best.strength*100)+"% | "+best.count+" votos coinciden";
- $("bpmTarget").value=Math.round(originalBPM);$("bpmRange").value=Math.round(originalBPM);
+ $("bpmTarget").value=originalBPM.toFixed(1);$("bpmRange").value=originalBPM.toFixed(1);
  updateInfo();
 }
 
@@ -242,10 +242,27 @@ async function renderChanged(){
   return result;
  }catch(e){$("status").textContent="Error de procesamiento: "+e.message;throw e;}
 }
+let previewObjectUrl=null;
 $("play").onclick=async()=>{
  try{
-  const result=await renderChanged();if(!result)return;
-  const audio=$("previewAudio");audio.src=result.url;audio.style.display="block";
+  if(!buffer||!originalFile){alert("Primero sube un audio");return;}
+  const tempo=$("toggleBpm").checked?(+$("bpmTarget").value/originalBPM):1;
+  const semi=$("toggleSemi").checked?+$("semi").value:0;
+  const unchanged=Math.abs(tempo-1)<0.0001&&semi===0;
+  const audio=$("previewAudio");
+  audio.pause();
+  if(previewObjectUrl){URL.revokeObjectURL(previewObjectUrl);previewObjectUrl=null;}
+  if(unchanged){
+   // Play the source file directly: no FFmpeg decode/re-encode, filters or resampling.
+   previewObjectUrl=URL.createObjectURL(originalFile);
+   audio.src=previewObjectUrl;
+   $("status").textContent="Reproduciendo el archivo original sin modificar ni recodificar.";
+  }else{
+   const result=await renderChanged();
+   if(!result)return;
+   audio.src=result.url;
+  }
+  audio.style.display="block";
   await audio.play();
  }catch(e){console.error(e);}
 };
