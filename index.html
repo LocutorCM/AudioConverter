@@ -33,7 +33,7 @@ button{background:#7c5cff;border:0;font-weight:700;cursor:pointer}button.seconda
 <body>
 <div class="card">
 <h1>🎧 AudioConverter</h1>
-<div class="sub">Analiza BPM y nota. Exporta sin pérdida en WAV 24-bit / 32-bit Float, misma calidad del original.</div>
+<div class="sub">Analiza BPM y tonalidad. Cambia velocidad y nota por separado y exporta en distintos formatos de audio.</div>
 <div class="drop" id="drop">📁 Toca aquí o arrastra tu audio<br><small>MP3, WAV, FLAC, M4A, OGG</small></div>
 <input type="file" id="file" accept="audio/*,.flac" hidden>
 <canvas id="wave" width="1000" height="260"></canvas>
@@ -124,7 +124,7 @@ async function loadFile(f){
  $("status").textContent="Analizando...";
  await new Promise(r=>setTimeout(r,50));
  await analyzePrecise();
- $("status").textContent="Listo: "+f.name+" | "+buffer.duration.toFixed(1)+"s | "+buffer.sampleRate+" Hz | "+buffer.numberOfChannels+" canal(es) | Se exportará a esa misma calidad";
+ $("status").textContent="Listo: "+f.name+" | "+buffer.duration.toFixed(1)+"s | "+buffer.sampleRate+" Hz | "+buffer.numberOfChannels+" canal(es) | Ajusta los cambios y el formato de exportación";
 }
 
 async function getMono44100(){
@@ -253,9 +253,17 @@ $("stop").onclick=stopPlay;
 
 $("export").onclick=async()=>{
  if(!buffer||!originalFile){alert("Primero sube un audio");return;}
- const fmt=$("toggleFormat").checked?$("format").value:"wav24";
  const tempo=$("toggleBpm").checked?(+$("bpmTarget").value/originalBPM):1;
  const semi=$("toggleSemi").checked?+$("semi").value:0;
+ const noChanges=Math.abs(tempo-1)<0.0001&&semi===0;
+ if(!$("toggleFormat").checked&&noChanges){
+  const link=document.createElement("a");link.href=URL.createObjectURL(originalFile);link.download=originalFile.name;link.click();
+  $("status").textContent="Archivo original descargado sin volver a codificar.";
+  return;
+ }
+ const ext=(originalFile.name.split(".").pop()||"").toLowerCase();
+ const originalFormats={wav:"wav24",wave:"wav24",mp3:"mp3",flac:"flac",m4a:"m4a",mp4:"m4a",aac:"m4a",ogg:"ogg",opus:"opus",aiff:"aiff",aif:"aiff"};
+ const fmt=$("toggleFormat").checked?$("format").value:(originalFormats[ext]||"wav24");
  const base=(originalFile.name||"audio").replace(/\.[^.]+$/,"");
  const newKey=$("keyNew").textContent.replace(/\s*\(.*$/,"").replace(/\s+/g,"_");
  const bpmName=$("toggleBpm").checked?$("bpmTarget").value:originalBPM;
