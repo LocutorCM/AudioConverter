@@ -24,7 +24,8 @@
         "zip"
       ],
       "minimumSystemVersion": "10.15",
-      "category": "public.app-category.music"
+      "category": "public.app-category.music",
+      "icon": "build/icon.icns"
     },
     "dmg": {
       "sign": false
