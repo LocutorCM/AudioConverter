@@ -7,7 +7,7 @@
   "license": "UNLICENSED",
   "scripts": {
     "start": "electron .",
-    "dist:mac": "electron-builder --mac dmg zip --x64",
+    "dist:mac": "electron-builder --mac dmg zip --x64 --publish never",
     "test": "node scripts/smoke-test.js"
   },
   "devDependencies": {
