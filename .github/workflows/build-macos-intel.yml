@@ -15,12 +15,6 @@ jobs:
           - runner: macos-26-intel
             label: macOS 26 Intel
             artifact: AudioConverter-macOS-26-Intel
-          - runner: macos-26
-            label: macOS 26 Apple Silicon
-            artifact: AudioConverter-macOS-26-Apple-Silicon-Intel-App
-          - runner: macos-15-intel
-            label: macOS 15 Intel
-            artifact: AudioConverter-macOS-15-Intel
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
