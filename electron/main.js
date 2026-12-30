@@ -6,6 +6,27 @@ const { spawn } = require('child_process');
 const { pathToFileURL } = require('url');
 const ffmpegPath = require('ffmpeg-static');
 
+function resolveFfmpegExecutable() {
+  const candidates = [];
+  if (ffmpegPath) {
+    // Native binaries are unpacked outside app.asar and must be spawned from that real path.
+    candidates.push(ffmpegPath.replace(/app\\.asar([\\\\/])/, 'app.asar.unpacked$1'));
+    candidates.push(ffmpegPath);
+  }
+  if (app.isPackaged) {
+    candidates.push(path.join(process.resourcesPath, 'app.asar.unpacked', 'node_modules', 'ffmpeg-static', 'ffmpeg'));
+  }
+  for (const candidate of candidates) {
+    try {
+      if (fs.statSync(candidate).isFile()) {
+        fs.accessSync(candidate, fs.constants.X_OK);
+        return candidate;
+      }
+    } catch (_) { /* Try the next candidate. */ }
+  }
+  throw new Error('No se encontró un ejecutable FFmpeg válido. Reinstala AudioConverter con una compilación actualizada.');
+}
+
 const FORMATS = {
   wav24: { ext: 'wav', codec: 'pcm_s24le' },
   wav32: { ext: 'wav', codec: 'pcm_f32le' },
@@ -41,7 +62,9 @@ function makeFilters(sampleRate, tempoRatio, semitones) {
 
 function runFfmpeg(inputPath, outputPath, opts) {
   return new Promise((resolve, reject) => {
-    if (!ffmpegPath || !fs.existsSync(ffmpegPath)) return reject(new Error('No se encontró el ejecutable FFmpeg.'));
+    let executable;
+    try { executable = resolveFfmpegExecutable(); }
+    catch (error) { return reject(error); }
     if (!inputPath || !path.isAbsolute(inputPath) || !fs.existsSync(inputPath)) return reject(new Error('No se puede acceder al audio de origen.'));
     const format = FORMATS[opts.format];
     if (!format) return reject(new Error('Formato de exportación no admitido.'));
@@ -52,10 +75,10 @@ function runFfmpeg(inputPath, outputPath, opts) {
     if (format.extra) args.push(...format.extra);
     if (format.mux) args.push('-f', format.mux);
     args.push(outputPath);
-    const child = spawn(ffmpegPath, args, { windowsHide: true });
+    const child = spawn(executable, args, { windowsHide: true });
     let stderr = '';
     child.stderr.on('data', chunk => { stderr += chunk.toString(); });
-    child.once('error', reject);
+    child.once('error', error => reject(new Error('No se pudo iniciar FFmpeg (' + executable + '): ' + error.message)));
     child.once('close', code => {
       if (code === 0 && fs.existsSync(outputPath)) resolve(outputPath);
       else reject(new Error(stderr.trim() || 'FFmpeg terminó con código ' + code));
