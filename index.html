@@ -4,9 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>AudioConverter</title>
-<script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/essentia.js@0.1.3/dist/essentia-wasm.web.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/essentia.js@0.1.3/dist/essentia.js-core.js"></script>
+<script src="./node_modules/lamejs/lame.min.js"></script>
+<script src="./node_modules/essentia.js/dist/essentia-wasm.web.js"></script>
+<script src="./node_modules/essentia.js/dist/essentia.js-core.js"></script>
 <style>
 *{box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 body{margin:0;background:#0b0b10;color:#fff;padding:18px}
@@ -37,6 +37,7 @@ button{background:#7c5cff;border:0;font-weight:700;cursor:pointer}button.seconda
 <div class="drop" id="drop">📁 Toca aquí o arrastra tu audio<br><small>MP3, WAV, FLAC, M4A, OGG</small></div>
 <input type="file" id="file" accept="audio/*,.flac" hidden>
 <canvas id="wave" width="1000" height="260"></canvas>
+<audio id="previewAudio" controls style="display:none;width:100%;margin:12px 0"></audio>
 
 <div class="grid">
 <div class="box"><span class="label">BPM original detectado</span><b id="bpmOrig">--</b><small id="bpmConf"></small></div>
@@ -68,7 +69,11 @@ button{background:#7c5cff;border:0;font-weight:700;cursor:pointer}button.seconda
 <option value="wav32">WAV 32-bit Float · Sin pérdida</option>
 <option value="wav16">WAV 16-bit · Calidad CD</option>
 <option value="mp3">MP3 320 kbps · Con pérdida</option>
-<option value="webm">WEBM / OGG · Con pérdida</option>
+<option value="flac">FLAC · Sin pérdida</option>
+<option value="ogg">OGG Vorbis · Con pérdida</option>
+<option value="m4a">M4A / AAC · Con pérdida</option>
+<option value="opus">OPUS · Con pérdida</option>
+<option value="aiff">AIFF 24-bit · Sin pérdida</option>
 </select>
 <small id="formatInfo"></small>
 </div>
@@ -219,105 +224,57 @@ $("semiRange").oninput=e=>{$("semi").value=e.target.value;updateInfo()};
 $("format").onchange=updateInfo;
 
 async function renderChanged(){
- if(!buffer){alert("Primero sube un audio");return null}
- let tempo=$("toggleBpm").checked?(+$("bpmTarget").value/originalBPM):1;
- let semi=$("toggleSemi").checked?+$("semi").value:0;
- let rate=tempo*Math.pow(2,semi/12);
- if(rate===1)return buffer;
- // Mismo sampleRate y canales que el original, sin bajar calidad
- let off=new OfflineAudioContext(buffer.numberOfChannels,Math.ceil(buffer.length/rate),buffer.sampleRate);
- let src=off.createBufferSource();src.buffer=buffer;src.playbackRate.value=rate;
- src.connect(off.destination);src.start();
- return await off.startRendering();
+ if(!buffer||!originalFile){alert("Primero sube un audio");return null}
+ const tempo=$("toggleBpm").checked?(+$("bpmTarget").value/originalBPM):1;
+ const semi=$("toggleSemi").checked?+$("semi").value:0;
+ $("status").textContent="Procesando audio con FFmpeg...";
+ try{
+  const result=await window.audioConverter.processAudio({
+   inputPath:originalFile.path,
+   sampleRate:buffer.sampleRate,
+   tempoRatio:tempo,
+   pitchSemitones:semi,
+   format:"wav32",
+   preview:true
+  });
+  $("status").textContent="Procesamiento listo. Reproduciendo vista previa.";
+  return result;
+ }catch(e){$("status").textContent="Error de procesamiento: "+e.message;throw e;}
 }
 $("play").onclick=async()=>{
- stopPlay();let r=await renderChanged();if(!r)return;
- source=ctx.createBufferSource();source.buffer=r;source.connect(ctx.destination);source.start();
+ try{
+  const result=await renderChanged();if(!result)return;
+  const audio=$("previewAudio");audio.src=result.url;audio.style.display="block";
+  await audio.play();
+ }catch(e){console.error(e);}
 };
-function stopPlay(){try{source&&source.stop()}catch(e){}}
+function stopPlay(){const audio=$("previewAudio");audio.pause();audio.currentTime=0;}
 $("stop").onclick=stopPlay;
 
 $("export").onclick=async()=>{
- if(!buffer){alert("Primero sube un audio");return;}
- let noChanges=(!$("toggleBpm").checked||+$("bpmTarget").value==Math.round(originalBPM))&&
-               (!$("toggleSemi").checked||+$("semi").value==0);
-
- // Cero pérdida total: mismo archivo, byte por byte
- if(!$("toggleFormat").checked&&noChanges&&originalFile){
-  download(URL.createObjectURL(originalFile),originalFile.name);return;
- }
- let r=await renderChanged();if(!r)return;
- let fmt=$("toggleFormat").checked?$("format").value:"wav24";
- let blob,ext="wav";
- if(fmt=="wav24")blob=bufferToWav(r,24,false);
- else if(fmt=="wav32")blob=bufferToWav(r,32,true);
- else if(fmt=="wav16")blob=bufferToWav(r,16,false);
- else if(fmt=="mp3"){blob=bufferToMp3(r);ext="mp3";}
- else{blob=await bufferToWebm(r);ext="webm";}
-
- let bpmName=$("toggleBpm").checked?$("bpmTarget").value:originalBPM;
- download(URL.createObjectURL(blob),
-  `AudioConverter_${bpmName}bpm_${$("keyNew").textContent.split(" (")[0].replace(" ","_")}.${ext}`);
+ if(!buffer||!originalFile){alert("Primero sube un audio");return;}
+ const fmt=$("toggleFormat").checked?$("format").value:"wav24";
+ const tempo=$("toggleBpm").checked?(+$("bpmTarget").value/originalBPM):1;
+ const semi=$("toggleSemi").checked?+$("semi").value:0;
+ const base=(originalFile.name||"audio").replace(/\.[^.]+$/,"");
+ const newKey=$("keyNew").textContent.replace(/\s*\(.*$/,"").replace(/\s+/g,"_");
+ const bpmName=$("toggleBpm").checked?$("bpmTarget").value:originalBPM;
+ $("status").textContent="Abriendo destino y exportando con FFmpeg...";
+ try{
+  const result=await window.audioConverter.exportAudio({
+   inputPath:originalFile.path,
+   sampleRate:buffer.sampleRate,
+   tempoRatio:tempo,
+   pitchSemitones:semi,
+   format:fmt,
+   defaultName:base+"_"+bpmName+"bpm_"+newKey
+  });
+  if(result.cancelled){$("status").textContent="Exportación cancelada.";return;}
+  $("status").textContent="Exportación completada: "+result.path;
+ }catch(e){$("status").textContent="Error al exportar: "+e.message;console.error(e);}
 };
-function download(url,name){let a=document.createElement("a");a.href=url;a.download=name;a.click();}
 
-// WAV sin pérdida: 16 / 24-bit PCM o 32-bit Float, mismo sampleRate y canales
-function bufferToWav(buf,bits,isFloat){
- let ch=buf.numberOfChannels,bytesPerSample=bits/8;
- let dataLen=buf.length*ch*bytesPerSample;
- let ab=new ArrayBuffer(44+dataLen),v=new DataView(ab);
- let w=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i))};
- w(0,"RIFF");v.setUint32(4,36+dataLen,true);w(8,"WAVEfmt ");
- v.setUint32(16,16,true);
- v.setUint16(20,isFloat?3:1,true); // 3 = Float, 1 = PCM
- v.setUint16(22,ch,true);
- v.setUint32(24,buf.sampleRate,true);
- v.setUint32(28,buf.sampleRate*ch*bytesPerSample,true);
- v.setUint16(32,ch*bytesPerSample,true);
- v.setUint16(34,bits,true);
- w(36,"data");v.setUint32(40,dataLen,true);
-
- let off=44,channels=[];
- for(let c=0;c<ch;c++)channels.push(buf.getChannelData(c));
-
- for(let i=0;i<buf.length;i++){
-  for(let c=0;c<ch;c++){
-   let s=channels[c][i];
-   if(isFloat){
-    v.setFloat32(off,s,true);off+=4;
-   }else if(bits==24){
-    s=Math.max(-1,Math.min(1,s));
-    let val=Math.round(s*8388607);
-    v.setUint8(off,val&255);v.setUint8(off+1,(val>>8)&255);v.setUint8(off+2,(val>>16)&255);
-    off+=3;
-   }else{
-    s=Math.max(-1,Math.min(1,s));
-    v.setInt16(off,Math.round(s*32767),true);off+=2;
-   }
-  }
- }
- return new Blob([ab],{type:"audio/wav"});
-}
-
-function bufferToMp3(buf){
- let enc=new lamejs.Mp3Encoder(2,buf.sampleRate,320),data=[];
- let L=buf.getChannelData(0),R=buf.numberOfChannels>1?buf.getChannelData(1):L;
- for(let i=0;i<buf.length;i+=1152){
-  let l=new Int16Array(1152),r=new Int16Array(1152);
-  for(let j=0;j<1152;j++){l[j]=Math.max(-1,Math.min(1,L[i+j]||0))*32767;r[j]=Math.max(-1,Math.min(1,R[i+j]||0))*32767;}
-  let m=enc.encodeBuffer(l,r);if(m.length)data.push(m);
- }
- let e=enc.flush();if(e.length)data.push(e);
- return new Blob(data,{type:"audio/mpeg"});
-}
-async function bufferToWebm(buf){
- let dest=ctx.createMediaStreamDestination(),rec=new MediaRecorder(dest.stream),chunks=[];
- rec.ondataavailable=e=>chunks.push(e.data);
- let done=new Promise(r=>rec.onstop=r);
- let src=ctx.createBufferSource();src.buffer=buf;src.connect(dest);
- rec.start();src.start();src.onended=()=>rec.stop();await done;
- return new Blob(chunks,{type:"audio/webm"});
-}
+// El procesamiento final se delega a FFmpeg; el análisis Essentia de arriba permanece intacto.
 </script>
 </body>
 </html>
