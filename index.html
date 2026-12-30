@@ -82,7 +82,7 @@ button{background:#7c5cff;border:0;font-weight:700;cursor:pointer}button.seconda
 <div class="row">
 <button id="play">▶ Escuchar con cambios</button>
 <button id="stop" class="secondary">⏹ Detener</button>
-<button id="export">⬇ Exportar sin pérdida</button>
+<button id="export">⬇ Exportar audio</button>
 </div>
 <div id="status">Cargando motor de análisis...</div>
 </div>
@@ -215,7 +215,7 @@ function updateInfo(){
  let calidad=buffer?buffer.sampleRate+" Hz, "+buffer.numberOfChannels+" canal(es)":"misma calidad del original";
  $("formatInfo").textContent=!useFormat?"Desactivado: sin conversión, archivo original tal cual":
   $("format").value.startsWith("wav")?"Sin pérdida · "+calidad:
-  "⚠️ Este formato sí pierde calidad";
+  "Formato comprimido o sin pérdida según el códec";
 }
 $("bpmTarget").oninput=updateInfo;
 $("bpmRange").oninput=e=>{$("bpmTarget").value=e.target.value;updateInfo()};
