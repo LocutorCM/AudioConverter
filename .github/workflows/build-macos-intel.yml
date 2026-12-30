@@ -60,7 +60,7 @@ jobs:
           test -f node_modules/essentia.js/dist/essentia.js-core.js
           test -f node_modules/lamejs/lame.min.js
       - name: Test audio processing and export formats
-        run: npm test
+        run: AUDIOCONVERTER_FFMPEG="$PWD/build/ffmpeg/ffmpeg" npm test
       - name: Build Intel DMG and ZIP
         run: npm run dist:mac
       - name: Verify installer output
