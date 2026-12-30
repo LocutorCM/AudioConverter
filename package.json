@@ -23,9 +23,6 @@
         "dmg",
         "zip"
       ],
-      "arch": [
-        "x64"
-      ],
       "minimumSystemVersion": "10.15",
       "category": "public.app-category.music"
     },
